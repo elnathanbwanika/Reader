@@ -35,6 +35,28 @@ body {
     height: 100%;
 }
 
+#viewer-status {
+    position: absolute;
+    inset: 0;
+    z-index: 100000;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: #f5f5f5;
+    color: #30343b;
+    font: 500 15px/1.5 system-ui, sans-serif;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+#viewer-status[data-error="true"] {
+    color: #a12622;
+}
+
+#viewer-status[hidden] {
+    display: none;
+}
+
 #debug {
     position: fixed;
     top: 10px;

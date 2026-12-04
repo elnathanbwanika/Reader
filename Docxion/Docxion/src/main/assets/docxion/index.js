@@ -37,6 +37,7 @@
      * `window.Docxion.mountViewer()`.
      */
     let viewer = null;
+    let viewerInitialization = null;
 
     /**
      * Opens an Android-registered document.
@@ -54,7 +55,13 @@
      * @returns {Promise<void>} resolves when the document has been opened
      */
     async function openAndroidFile(fileUrl, fileName) {
+        showViewerStatus(`Opening ${fileName}…`);
+
         try {
+            if (viewerInitialization) {
+                await viewerInitialization;
+            }
+
             const response = await fetch(fileUrl);
 
             if (!response.ok) {
@@ -73,11 +80,20 @@
                 }
             );
 
+            log(
+                `Opening ${fileName}: ${file.size} bytes, type=${file.type || 'unknown'}`
+            );
+
             await requireViewer().openFile(file);
         } catch (error) {
             console.error(
                 'Docxion: openFile failed',
                 error
+            );
+
+            showViewerStatus(
+                `Could not open ${fileName}: ${String(error?.message ?? error)}`,
+                true
             );
 
             window.DocxionAndroid?.onError(
@@ -91,6 +107,32 @@
      * DOM element hosting the Docxion viewer.
      */
     const viewerContainer = document.getElementById('viewer');
+    const viewerStatus = document.createElement('div');
+    viewerStatus.id = 'viewer-status';
+    viewerStatus.hidden = true;
+    viewerStatus.setAttribute('role', 'status');
+    viewerStatus.setAttribute('aria-live', 'polite');
+    document.body.appendChild(viewerStatus);
+
+    function showViewerStatus(message, isError = false) {
+        viewerStatus.textContent = String(message);
+        viewerStatus.dataset.error = String(isError);
+        viewerStatus.hidden = false;
+    }
+
+    function hideViewerStatus() {
+        viewerStatus.hidden = true;
+        viewerStatus.textContent = '';
+    }
+
+    window.addEventListener('docxion-viewer-error', (event) => {
+        const message = event.detail?.message ?? 'The document could not be rendered.';
+        showViewerStatus(message, true);
+    });
+
+    window.addEventListener('docxion-viewer-ready', () => {
+        hideViewerStatus();
+    });
 
     /**
      * Forwards a log message to Android.
@@ -322,6 +364,7 @@
              * @param {string|null} code optional error code
              */
             onError(message, code) {
+                showViewerStatus(String(message), true);
                 window.DocxionAndroid?.onError(
                     String(message),
                     code == null ? null : String(code)
@@ -355,6 +398,7 @@
         }
 
         viewerContainer.replaceChildren();
+        hideViewerStatus();
 
         const initialTheme = theme ?? types.Theme.LIGHT;
 
@@ -599,8 +643,10 @@
      * Errors are forwarded to Android through the same bridge used
      * for normal viewer errors.
      */
-    mount().catch(error => {
+    viewerInitialization = mount();
+    viewerInitialization.catch(error => {
         const message = String(error?.message ?? error);
+        showViewerStatus(message, true);
         reportError(message, 'MOUNT_ERROR');
     });
 

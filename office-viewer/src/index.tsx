@@ -263,7 +263,29 @@ async function mountViewer(
 
     document.addEventListener('selectionchange', handleSelectionChange);
 
+    let lastReportedError = '';
+
     const unsubscribe = controller.subscribe?.((state: unknown) => {
+        const error = getProperty(state, 'error');
+
+        if (getProperty(state, 'ready') === true) {
+            window.dispatchEvent(new Event('docxion-viewer-ready'));
+        }
+
+        if (error != null) {
+            const message = getErrorMessage(error);
+
+            if (message !== lastReportedError) {
+                lastReportedError = message;
+                window.dispatchEvent(new CustomEvent('docxion-viewer-error', {
+                    detail: { message },
+                }));
+                bridge.error(message, 'VIEWER_RENDER_ERROR');
+            }
+        } else {
+            lastReportedError = '';
+        }
+
         const page = extractPage(state);
 
         if (page !== undefined) {
@@ -295,7 +317,11 @@ async function mountViewer(
              * document actually renders.
              */
             if (typeof controller.load === 'function') {
-                await controller.load({ file });
+                await controller.load({
+                    file,
+                    options: viewerOptions as never,
+                    onEvent: viewerOptions.onEvent,
+                } as never);
                 return;
             }
 

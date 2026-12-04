@@ -26,56 +26,58 @@ jobs:
   release:
     name: Prepare ${{ inputs.version }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout release commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit-sha }}
           fetch-depth: 1
 
       - name: Download Android-ready assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: ${{ inputs.artifact-name }}
           path: Docxion/Docxion/src/main/assets/docxion/
 
+      # The viewer bundle is generated, so confirm it really landed before
+      # tagging anything.
       - name: Verify generated assets
-        run: test -d Docxion/Docxion/src/main/assets/docxion/vendor
+        run: |
+          set -euo pipefail
+          ASSETS=Docxion/Docxion/src/main/assets/docxion
+          test -f "$ASSETS/index.umd.js" || {
+            echo "::error::index.umd.js missing from downloaded assets"
+            ls -la "$ASSETS"
+            exit 1
+          }
+          echo "Assets to publish:"
+          ls -la "$ASSETS"
 
       - name: Configure Git
         run: |
           git config user.name "MJrFusion[bot]"
           git config user.email "github-actions@mjrfusion.com"
 
-      - name: Temporarily allow generated assets
-        working-directory: Docxion/Docxion
-        run: |
-          sed -i '\|src/main/assets/docxion/vendor/|d' .gitignore
-          sed -i '\|src/main/assets/docxion/index.umd.js|d' .gitignore
-          sed -i '\|src/main/assets/docxion/flyfish-viewer-assets.json|d' .gitignore
-
+      # Generated viewer files are git-ignored for normal development
+      # (see Docxion/Docxion/.gitignore); force-add them for the release.
       - name: Commit release assets
         run: |
-          git add Docxion/Docxion/.gitignore
+          set -euo pipefail
+          git add -f Docxion/Docxion/src/main/assets/docxion
 
-          git add -f \
-            Docxion/Docxion/src/main/assets/docxion/vendor \
-            Docxion/Docxion/src/main/assets/docxion/index.umd.js \
-            Docxion/Docxion/src/main/assets/docxion/flyfish-viewer-assets.json
-
-          git commit \
-                -m "build: bundle office viewer assets for ${{ inputs.version }} [skip ci]"
+          if git diff --cached --quiet; then
+            echo "::warning::No asset changes to commit for ${{ inputs.version }}"
+          else
+            git commit -m "build: bundle office viewer assets for ${{ inputs.version }} [skip ci]"
+            git push origin HEAD:main
+          fi
 
       - name: Create release tag
         run: |
-          git tag \
-            -a "${{ inputs.version }}" \
-            -m "Release ${{ inputs.version }}"
-
-      - name: Push release commit and tag
-        run: |
-          git push origin HEAD:main
+          set -euo pipefail
+          git tag -a "${{ inputs.version }}" -m "Release ${{ inputs.version }}"
           git push origin "${{ inputs.version }}"
 
       - name: Create GitHub Release
@@ -85,31 +87,3 @@ jobs:
           gh release create "${{ inputs.version }}" \
             --title "Docxion ${{ inputs.version }}" \
             --generate-notes
-
-      - name: Restore generated asset exclusions
-        working-directory: Docxion/Docxion
-        run: |
-          printf '%s\n' \
-            'src/main/assets/docxion/vendor/' \
-            'src/main/assets/docxion/index.umd.js' \
-            'src/main/assets/docxion/flyfish-viewer-assets.json' \
-            >> .gitignore
-
-      - name: Remove generated assets from main
-        run: |
-          git rm -r --ignore-unmatch \
-            Docxion/Docxion/src/main/assets/docxion/vendor
-
-          git rm --ignore-unmatch \
-            Docxion/Docxion/src/main/assets/docxion/index.umd.js \
-            Docxion/Docxion/src/main/assets/docxion/flyfish-viewer-assets.json
-
-      - name: Commit cleanup
-        run: |
-          git add Docxion/.gitignore
-
-          git commit \
-            -m "chore: remove bundled office viewer assets [skip ci]"
-
-      - name: Push cleanup commit
-        run: git push origin HEAD:main

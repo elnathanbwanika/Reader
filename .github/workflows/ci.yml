@@ -1,9 +1,18 @@
 name: CI
 
+# Builds on every push (any branch) so the project never depends on a local
+# Gradle/Android SDK install. A downloadable APK is attached to every run.
 on:
   push:
     branches:
-      - main
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+# A newer push supersedes an in-flight build for the same ref.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -11,8 +20,9 @@ permissions:
 
 jobs:
   build:
-    name: Build
+    name: Build viewer + debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     outputs:
       release_version: ${{ steps.release_version.outputs.version }}
@@ -24,6 +34,8 @@ jobs:
         with:
           fetch-depth: 1
 
+      # ---------- Web viewer ----------
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -31,61 +43,160 @@ jobs:
           cache: npm
           cache-dependency-path: office-viewer/package-lock.json
 
-      - name: Install web dependencies
+      - name: Install viewer dependencies
         working-directory: office-viewer
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
-      - name: Build web viewer
+      - name: Build viewer bundle
         working-directory: office-viewer
         run: npm run build
 
-      - name: Bundle web viewer into Android library
-        run: cp -R office-viewer/dist/. Docxion/Docxion/src/main/assets/docxion/
+      - name: Verify viewer bundle
+        working-directory: office-viewer
+        run: |
+          set -euo pipefail
+          test -f dist/index.umd.js || {
+            echo "::error::dist/index.umd.js was not produced by the viewer build"
+            ls -la dist || true
+            exit 1
+          }
+          echo "Viewer bundle contents:"
+          ls -la dist
 
+      - name: Bundle viewer into Android assets
+        run: |
+          set -euo pipefail
+          cp -R office-viewer/dist/. Docxion/Docxion/src/main/assets/docxion/
+          test -f Docxion/Docxion/src/main/assets/docxion/index.umd.js
+          test -f Docxion/Docxion/src/main/assets/docxion/index.html
+          echo "Android asset directory:"
+          ls -la Docxion/Docxion/src/main/assets/docxion/
+
+      # ---------- Android ----------
+
+      # gradle/gradle-daemon-jvm.properties pins toolchain 21, so the runner
+      # must provide 21 instead of letting Gradle fetch a JDK mid-build.
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
-          cache: gradle
-          cache-dependency-path: Docxion/gradle/libs.versions.toml
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with: 
-          packages: 'platform-tools' 
+        with:
+          packages: >
+            platform-tools
+            platforms;android-37.0
+            platforms;android-37.1
+            build-tools;37.0.0
 
-      - name: Build Example application
+      - name: Build debug APK
         working-directory: Docxion
-        run: ./gradlew :Example:assembleDebug --no-daemon
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :Example:assembleDebug --no-daemon --stacktrace
+
+      - name: Locate APK
+        id: apk
+        run: |
+          set -euo pipefail
+          APK="$(find Docxion/Example/build/outputs/apk/debug -name '*.apk' -type f | head -n 1)"
+          if [ -z "$APK" ]; then
+            echo "::error::No debug APK was produced"
+            find Docxion/Example/build/outputs -type f || true
+            exit 1
+          fi
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$APK")" >> "$GITHUB_OUTPUT"
+          echo "APK: $APK ($(du -h "$APK" | cut -f1))"
+
+      # ---------- Downloadable outputs ----------
+
+      # Install this straight from the GitHub mobile app or browser.
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: docxion-example-debug
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload viewer bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: office-viewer-dist
+          path: office-viewer/dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      # ---------- Release detection ----------
 
       - name: Validate release commit message
         id: release_version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          set -euo pipefail
           if [[ "$COMMIT_MESSAGE" =~ ^Final\ release\ to\ ([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
             VERSION="${BASH_REMATCH[1]}"
-
             echo "is_release=true" >> "$GITHUB_OUTPUT"
             echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
             echo "Release commit detected: $VERSION"
           else
             echo "is_release=false" >> "$GITHUB_OUTPUT"
             echo "version=" >> "$GITHUB_OUTPUT"
-
             echo "Not a release commit."
           fi
 
       - name: Upload Android-ready assets
         if: steps.release_version.outputs.is_release == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-assets-${{ steps.release_version.outputs.version }}
           path: Docxion/Docxion/src/main/assets/docxion/
           if-no-files-found: error
           retention-days: 1
+
+  # Keeps a single, stable .apk download link that works on a phone without
+  # unzipping artifacts or being signed in.
+  publish-debug-apk:
+    name: Publish rolling debug APK
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v7
+        with:
+          name: docxion-example-debug
+
+      - name: Publish to latest-debug release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG=latest-debug
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Latest debug build" \
+              --prerelease \
+              --notes "Rolling debug APK built from the latest commit on main."
+          fi
+
+          gh release upload "$TAG" ./*.apk --clobber
+          echo "Updated https://github.com/$GH_REPO/releases/tag/$TAG"
 
   prepare-release:
     name: Prepare Release

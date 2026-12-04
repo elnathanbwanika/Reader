@@ -262,6 +262,31 @@ The repository contains the Android library, the underlying TypeScript viewer, a
 
 See the README in each component for development instructions.
 
+## Building in the cloud (no local Android SDK)
+
+The project builds entirely on GitHub Actions, so no Gradle, Android SDK, or JDK install is needed locally — useful when working from a phone or a low-RAM machine.
+
+Every push triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml), which:
+
+1. Installs the viewer dependencies and builds the Vite bundle (`office-viewer`).
+2. Copies the bundle into `Docxion/Docxion/src/main/assets/docxion/`.
+3. Builds `:Example:assembleDebug` with the Android SDK.
+4. Uploads the debug APK and the viewer bundle as run artifacts.
+
+### Getting the APK on a phone
+
+On `main`, the APK is also published to a rolling release, so there is one stable download link that needs no unzipping and no sign-in:
+
+```text
+https://github.com/MJrFusion/Docxion/releases/tag/latest-debug
+```
+
+For any other branch, open the run under **Actions → CI** and download the `docxion-example-debug` artifact.
+
+### Releasing
+
+Pushing a commit to `main` whose message is exactly `Final release to <version>` (for example `Final release to 1.0.0-alpha.6`) runs the extra release job: it commits the generated viewer assets, tags the version, and creates a GitHub Release.
+
 ## License
 
                 Copyright 2026 MJrFusion

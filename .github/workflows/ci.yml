@@ -8,6 +8,10 @@ on:
       - '**'
   pull_request:
   workflow_dispatch:
+  # Safety net: some editor/app pushes use an automation token, which GitHub
+  # does not allow to trigger another workflow. Catch the current main commit.
+  schedule:
+    - cron: '*/5 * * * *'
 
 # A newer push supersedes an in-flight build for the same ref.
 concurrency:
@@ -19,8 +23,39 @@ permissions:
   actions: read
 
 jobs:
+  # Scheduled events are a fallback for pushes made by integrations whose
+  # token suppresses push-triggered workflows. Build only if main's exact SHA
+  # has not already completed successfully.
+  schedule_check:
+    name: Check whether scheduled catch-up is needed
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Check for a successful build of current main commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          RUNS="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100")"
+          if jq -e --arg sha "$CURRENT_SHA" '.workflow_runs | any(.head_sha == $sha)' <<< "$RUNS" >/dev/null; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "Current main commit already has a successful CI run. Skipping catch-up build."
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "No successful CI run found for current main commit; build will proceed."
+          fi
+
   build:
     name: Build viewer + debug APK
+    needs: schedule_check
+    if: always() && (github.event_name != 'schedule' || needs.schedule_check.outputs.should_build == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

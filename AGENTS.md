@@ -3,7 +3,7 @@
 ## Build & CI
 
 - The project is built **only** on GitHub Actions (`.github/workflows/ci.yml`); the author works from a low-RAM Android phone, so never assume a local Gradle/Android SDK/JDK.
-- CI runs on every push to any branch and uploads `docxion-example-debug` (APK) + `office-viewer-dist`.
+- CI runs on every push to any branch and uploads `docxion-example-debug` (APK) + `office-viewer-dist`. Editor/app pushes may use a GitHub automation token that suppresses push-triggered workflows; CI also checks `main` every five minutes and builds its current commit if no successful run exists.
 - On `main`, the APK is also published to the rolling release tag `latest-debug` for a direct phone download. The release notes include the file's SHA-256 for verifying the download isn't corrupted.
 - If installing the release APK fails with "problem parsing the package": it is almost always a **truncated/corrupted download** on the phone (the APK is large). Re-download and compare SHA-256 from the release notes. The `publish-debug-apk` job verifies the APK is a valid ZIP before publishing.
 - Release flow: push to `main` with commit message exactly `Final release to <version>` → `prepare-release.yml` commits generated assets, tags, creates a GitHub Release. `[skip ci]` in those commits prevents loops.

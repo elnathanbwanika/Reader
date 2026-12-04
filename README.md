@@ -283,6 +283,10 @@ https://github.com/MJrFusion/Docxion/releases/tag/latest-debug
 
 For any other branch, open the run under **Actions → CI** and download the `docxion-example-debug` artifact.
 
+### Manually triggering a build
+
+If a push doesn't start a build (e.g. a transient GitHub hiccup), trigger one manually: open **Actions → CI → "Run workflow"** (choose `main`) and press **Run**. This runs the same pipeline without needing a new commit.
+
 ### Releasing
 
 Pushing a commit to `main` whose message is exactly `Final release to <version>` (for example `Final release to 1.0.0-alpha.6`) runs the extra release job: it commits the generated viewer assets, tags the version, and creates a GitHub Release.

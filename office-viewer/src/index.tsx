@@ -288,13 +288,19 @@ async function mountViewer(
 
             currentFile = file;
 
-            if (typeof controller.update === 'function') {
-                await controller.update({ file });
+            /*
+             * `load` replaces the viewer's document source. `update`
+             * only changes viewer options (theme, toolbar, ...) and
+             * does NOT load a new file. Prefer `load` so the selected
+             * document actually renders.
+             */
+            if (typeof controller.load === 'function') {
+                await controller.load({ file });
                 return;
             }
 
-            if (typeof controller.load === 'function') {
-                await controller.load({ file });
+            if (typeof controller.update === 'function') {
+                await controller.update({ file });
                 return;
             }
 

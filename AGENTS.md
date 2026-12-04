@@ -20,6 +20,7 @@
 - CI copies `dist/` into `Docxion/Docxion/src/main/assets/docxion/`. The committed `index.html`, `index.js`, `styles.css` are the WebView shell and must not be replaced.
 - `index.html` loads `./index.umd.js` then `./index.js`.
 - Generated viewer files are git-ignored; the release job force-adds them with `git add -f`.
+- The viewer mounts once (empty) and documents are opened later via `openFile`. In `office-viewer/src/index.tsx`, `openFile` MUST call `controller.load({ file })` (NOT `controller.update({ file })`) — `update` only changes options/theme and does not load a document, which caused a white screen on document selection. Verified against `@file-viewer/web@2.4.0`'s `ViewerController` type.
 
 ## Local verification (no network/JDK in sandbox)
 

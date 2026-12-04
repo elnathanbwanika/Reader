@@ -24,6 +24,9 @@ node_modules/
 dist/
 .vite/
 
+# Generated file-viewer runtime assets (downloaded/generated during viewer builds)
+office-viewer/public/file-viewer/
+
 # Logs
 *.log
 

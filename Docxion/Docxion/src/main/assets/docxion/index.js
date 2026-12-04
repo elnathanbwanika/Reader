@@ -56,6 +56,10 @@
      */
     async function openAndroidFile(fileUrl, fileName) {
         showViewerStatus(`Opening ${fileName}…`);
+        window.DocxionLogs?.append('INFO', [
+            'openAndroidFile started',
+            { fileName, fileUrl, ready: Boolean(viewer), initializing: Boolean(viewerInitialization) },
+        ]);
 
         try {
             if (viewerInitialization) {
@@ -63,6 +67,10 @@
             }
 
             const response = await fetch(fileUrl);
+            window.DocxionLogs?.append('INFO', [
+                'Document fetch completed',
+                { status: response.status, statusText: response.statusText, contentType: response.headers.get('content-type'), contentLength: response.headers.get('content-length') },
+            ]);
 
             if (!response.ok) {
                 throw new Error(
@@ -80,12 +88,18 @@
                 }
             );
 
+            window.DocxionLogs?.append('INFO', [
+                'Document converted to File',
+                { name: file.name, size: file.size, type: file.type, lastModified: file.lastModified },
+            ]);
             log(
                 `Opening ${fileName}: ${file.size} bytes, type=${file.type || 'unknown'}`
             );
 
             await requireViewer().openFile(file);
+            window.DocxionLogs?.append('INFO', ['Viewer openFile resolved', { fileName }]);
         } catch (error) {
+            window.DocxionLogs?.append('ERROR', ['openAndroidFile failed', error]);
             console.error(
                 'Docxion: openFile failed',
                 error
@@ -142,6 +156,7 @@
      * @param {unknown} message message to log
      */
     function log(message) {
+        window.DocxionLogs?.append('APP', [String(message)]);
         window.DocxionAndroid?.log(String(message));
     }
 
@@ -152,6 +167,7 @@
      * @param {string|null} code optional error code
      */
     function reportError(message, code = null) {
+        window.DocxionLogs?.append('ERROR', [String(message), code == null ? '' : `code=${code}`]);
         window.DocxionAndroid?.onError(
             String(message),
             code == null ? null : String(code)

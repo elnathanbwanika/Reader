@@ -5,10 +5,84 @@
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
     <title>Docxion</title>
     <link href="./styles.css" rel="stylesheet">
+    <script>
+        (() => {
+            'use strict';
+
+            const entries = [];
+            const maxEntries = 500;
+
+            function formatValue(value) {
+                if (value instanceof Error) {
+                    return value.stack || `${value.name}: ${value.message}`;
+                }
+
+                if (typeof value === 'string') {
+                    return value;
+                }
+
+                try {
+                    return JSON.stringify(value, null, 2);
+                } catch (_) {
+                    return String(value);
+                }
+            }
+
+            function append(level, values) {
+                const time = new Date().toISOString();
+                const text = values.map(formatValue).join(' ');
+                entries.push(`[${time}] ${level}: ${text}`);
+
+                if (entries.length > maxEntries) {
+                    entries.splice(0, entries.length - maxEntries);
+                }
+            }
+
+            window.DocxionLogs = {
+                append,
+                clear() {
+                    entries.length = 0;
+                },
+                getText() {
+                    return entries.join('\n\n');
+                },
+                getCount() {
+                    return entries.length;
+                },
+            };
+
+            for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+                const original = console[level].bind(console);
+                console[level] = (...values) => {
+                    append(level.toUpperCase(), values);
+                    original(...values);
+                };
+            }
+
+            window.addEventListener('error', event => {
+                if (event.target && event.target !== window) {
+                    const target = event.target;
+                    append('RESOURCE ERROR', [
+                        target.src || target.href || target.tagName || 'unknown resource',
+                    ]);
+                    return;
+                }
+
+                append('UNCAUGHT ERROR', [event.error || event.message || 'Unknown error']);
+            }, true);
+
+            window.addEventListener('unhandledrejection', event => {
+                append('UNHANDLED PROMISE REJECTION', [event.reason || 'Unknown rejection']);
+            });
+
+            append('INFO', ['Diagnostic logger installed before viewer bundle.']);
+        })();
+    </script>
 </head>
 <body>
     <div id="viewer"></div>
     <script src="./index.umd.js"></script>
     <script src="./index.js"></script>
+    <script src="./log-panel.js"></script>
 </body>
 </html>

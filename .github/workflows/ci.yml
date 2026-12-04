@@ -43,8 +43,7 @@ jobs:
           CURRENT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          RUNS="$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100")"
-          if jq -e --arg sha "$CURRENT_SHA" '.workflow_runs | any(.head_sha == $sha)' <<< "$RUNS" >/dev/null; then
+          if gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100" | jq -e --arg sha "$CURRENT_SHA" '.workflow_runs | any(.head_sha == $sha)' >/dev/null; then
             echo "should_build=false" >> "$GITHUB_OUTPUT"
             echo "Current main commit already has a successful CI run. Skipping catch-up build."
           else
@@ -203,7 +202,10 @@ jobs:
   publish-debug-apk:
     name: Publish rolling debug APK
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      needs.build.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       github.event_name == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
